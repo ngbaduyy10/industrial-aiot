@@ -1,0 +1,47 @@
+# Local environment (keep shareable examples)
+.env
+.env.*
+!.env.example
+
+# OS and editor temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Python environments, bytecode and tooling caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.tox/
+.nox/
+*.egg-info/
+
+# Dependencies and generated builds
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+.vite/
+
+# Coverage and runtime logs
+coverage/
+htmlcov/
+.coverage
+.coverage.*
+*.lcov
+logs/
+*.log
+!aiot-stream-cv/docs/sample-run/*.log
+
+# Downloaded CV assets and generated event/evidence data
+/aiot-stream-cv/*.pt
+/aiot-stream-cv/data/*.avi
+/aiot-stream-cv/data/*.mp4
+/aiot-stream-cv/output/
