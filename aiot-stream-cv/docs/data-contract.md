@@ -47,9 +47,19 @@ One JSON object per line in `output/events.jsonl`, also returned by `GET /events
 | `event_type` | When | `result` |
 |---|---|---|
 | `zone_intrusion` | a tracked object stays inside a zone for `min_dwell_s`; fires once per visit | `zone_id`, `track_id`, `class`, `confidence`, `dwell_s`, `bbox` (x1, y1, x2, y2 in pixels) |
+| `foreign_object` | same rule on a zone configured with `event_type: foreign_object` (the tank surface): a detected object of the zone's `classes` stays on it for `min_dwell_s`; once per object visit | same as `zone_intrusion` |
 | `source_offline` | a running source delivers no frame for `stale_after_s`, or a source has not delivered any frame `offline_grace_s` after start | `state`, `last_frame_age_s`, `reconnects`, `last_error` |
 | `source_recovered` | an offline source delivers frames again | same as above |
 | `source_ended` | a video file reached its end (`loop: false`) | same as above |
+| `overflow` | the overflow check zone stays changed (`on_ratio`, `confirm_frames`); at most one per `cooldown_s` ([analyzers](analyzers.md)) | `zone_id`, `changed_ratio` (0–1, share of the zone that changed), `on_ratio` |
+
+Example `overflow` result: `{"zone_id": "tray_front", "changed_ratio": 1.0, "on_ratio": 0.15}`, with
+`evidence_path` and `evidence_clip` like other alerts.
+
+When the source watches several tanks (see [Several tanks on one camera](#several-tanks-on-one-camera)),
+`overflow` results and `foreign_object` results of a zone with `tank_id` also carry `tank_id`:
+`{"zone_id": "floor", "changed_ratio": 0.556, "on_ratio": 0.15, "tank_id": "tank_b"}`. Events of a
+single-tank source have no `tank_id`.
 
 Health events carry no evidence (`null`).
 
@@ -173,6 +183,67 @@ Older service versions may return `null` for this state; clients should accept b
 If inference fails, the entry is `{"status": "error", "error": "...", ...}`. Consumers must treat
 this as "unknown", not as "no detections".
 
+### Analyzer measurements
+
+When analyzers are configured ([analyzers](analyzers.md)), each observation also has `analyzers`
+(one entry per analyzer) and a flat copy `foam_coverage` (the field the dashboard reads):
+
+```json
+"analyzers": {
+  "foam_coverage": {"status": "ok", "foam_coverage_pct": 94.3, "raw_pct": 96.6,
+                    "calibrated": true, "updated_at": "2026-11-22T12:30:03.702+07:00"},
+  "overflow": {"status": "ok", "zone_id": "tray_front", "active": false, "changed_ratio": 0.0}
+},
+"foam_coverage": {"status": "ok", "foam_coverage_pct": 94.3, "raw_pct": 96.6,
+                  "calibrated": true, "updated_at": "2026-11-22T12:30:03.702+07:00"}
+```
+
+| `status` | Meaning | Show |
+|---|---|---|
+| `ok` | value is valid | `foam_coverage_pct` (smoothed, 0–100, one decimal); `raw_pct` is this frame only |
+| `calibrating` | `foam_coverage` is learning the water level after start-up; `frames_left` frames to go, no % yet | "calibrating" |
+| `learning` | `overflow` is learning the empty check zone; no `active` field yet | "learning" |
+| `error` | the analyzer failed on this frame; `error` has the message | "unknown", never 0 % |
+
+`overflow.active` is `true` while the zone is in alarm. `foam_coverage` is absent when the analyzer is
+not configured. Consumers must treat a missing value or a non-`ok` status as unknown, not as 0 %.
+
+### Several tanks on one camera
+
+A source may list `tanks` in its config; each tank has an `id`, an optional display `name` and its own
+analyzers (foam ROI, overflow zone, water colour). The observation then has `tanks`, one entry per tank
+in config order, with the same per-analyzer objects as above (also present as `analyzers.tanks`):
+
+```json
+"tanks": [
+  {"tank_id": "tank_a", "name": "Tank A",
+   "foam_coverage": {"status": "ok", "foam_coverage_pct": 60.2, "raw_pct": 60.3, "calibrated": false,
+                     "method": "colour", "updated_at": "2026-12-04T14:28:22.160+07:00"}},
+  {"tank_id": "tank_b", "name": "Tank B",
+   "foam_coverage": {"status": "ok", "foam_coverage_pct": 63.9, "raw_pct": 63.9, "calibrated": false,
+                     "method": "colour", "updated_at": "2026-12-04T14:28:22.160+07:00"},
+   "overflow": {"status": "ok", "zone_id": "floor", "active": true, "changed_ratio": 0.556}}
+]
+```
+
+A tank that can spill at several places configures `overflow` as a list of zones. Its `overflow` is then
+a list too, one entry per zone in config order (the same applies to a source-level `analyzers.overflow`):
+
+```json
+"overflow": [
+  {"status": "ok", "zone_id": "floor", "active": true, "changed_ratio": 0.375},
+  {"status": "ok", "zone_id": "back_wall", "active": false, "changed_ratio": 0.0}
+]
+```
+
+The tank is overflowing when any entry is `active`; each zone raises its own `overflow` events (with
+`zone_id` and `tank_id`). With one zone configured as an object, `overflow` stays an object, so consumers
+should accept both (`Array.isArray`). A tank without an overflow zone has no `overflow` key (do not show it
+as "no overflow"). To show "which
+tank overflows, with its foam": find the entry whose `overflow.active` is `true`, or match an `overflow`
+event's `result.tank_id` to `tanks[].tank_id`. A source configured the old way (one `analyzers` block)
+has no `tanks` and works as before; both can be used on one source. `name` falls back to the id.
+
 ## Restricted zones
 
 `GET /zones` returns the effective read-only rule configuration, including defaults applied at startup:
@@ -186,6 +257,8 @@ this as "unknown", not as "no detections".
       "zones": [
         {
           "zone_id": "restricted_a",
+          "event_type": "zone_intrusion",
+          "tank_id": null,
           "polygon": [[380, 215], [560, 215], [580, 330], [360, 330]],
           "min_dwell_s": 1.0,
           "lost_timeout_s": 2.0,
@@ -198,6 +271,7 @@ this as "unknown", not as "no detections".
 ```
 
 Every configured source is included, even offline sources and sources with `zones: []`.
+`event_type` is the event the zone raises: `zone_intrusion` (default) or `foreign_object`.
 Polygon coordinates are pixels in the original frame. `classes: null` means all tracked classes.
 `min_dwell_s` is the time inside a zone before an intrusion event; `lost_timeout_s` is the grace
 period outside/unseen before a visit is considered ended. Merely being in a zone is not evidence
@@ -213,7 +287,9 @@ to apply changes. It contains no camera connection credentials.
 
 `GET /metrics` and `output/metrics.json` (written on exit), one entry per source:
 `uptime_s`, `frames_received`, `frames_processed`, `frames_dropped`, `drop_rate`, `input_fps`,
-`processing_fps`, `infer_ms` and `latency_ms` (each with `p50`, `p95`, `max`), `reconnects`,
+`processing_fps`, `infer_ms` and `latency_ms` (each with `p50`, `p95`, `max`), `analyzer_ms`
+(per analyzer, same percentiles), `analyzer_errors` (count per analyzer; tank analyzers are keyed `<tank_id>.<analyzer>`, e.g.
+`tank_b.overflow`, and zones of an overflow list `<...>.overflow.<zone_id>`, e.g. `tank_b.overflow.floor`), `reconnects`,
 `inference_errors`, `events` (count per type), `clips_written`, `clips_failed`.
 Percentiles cover the last 1000 processed frames.
 
