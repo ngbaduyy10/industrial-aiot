@@ -2,6 +2,9 @@ import type { IndustrialEvent } from "../../shared/api/types";
 
 const LABELS: Record<string, string> = {
   zone_intrusion: "Xâm nhập vùng",
+  overflow: "Tràn bể",
+  foreign_object: "Vật lạ trên mặt bể",
+  water_colour_change: "Đổi màu nước",
   source_offline: "Mất kết nối",
   source_recovered: "Đã kết nối lại",
   source_ended: "Nguồn đã kết thúc",
@@ -12,7 +15,8 @@ export function eventLabel(eventType: string): string {
 }
 
 export function eventTone(eventType: string): "danger" | "warning" | "success" | "neutral" {
-  if (eventType === "zone_intrusion") return "danger";
+  if (eventType === "zone_intrusion" || eventType === "overflow" || eventType === "foreign_object") return "danger";
+  if (eventType === "water_colour_change") return "warning";
   if (eventType === "source_offline") return "warning";
   if (eventType === "source_recovered") return "success";
   return "neutral";
@@ -24,6 +28,18 @@ export function eventSummary(event: IndustrialEvent): string {
     const zone = typeof result.zone_id === "string" ? result.zone_id : "—";
     const confidence = typeof result.confidence === "number" ? `${Math.round(result.confidence * 100)}%` : "—";
     return `Vùng ${zone} · Tin cậy ${confidence}`;
+  }
+  if (event.event_type === "foreign_object") {
+    const name = typeof result.class === "string" ? result.class : "vật lạ";
+    const confidence = typeof result.confidence === "number" ? `${Math.round(result.confidence * 100)}%` : "—";
+    return `${name} trên vùng ${typeof result.zone_id === "string" ? result.zone_id : "—"} · Tin cậy ${confidence}`;
+  }
+  if (event.event_type === "overflow") {
+    const ratio = typeof result.changed_ratio === "number" ? `${Math.round(result.changed_ratio * 100)}%` : "—";
+    return `Vùng ${typeof result.zone_id === "string" ? result.zone_id : "—"} · Thay đổi ${ratio}`;
+  }
+  if (event.event_type === "water_colour_change") {
+    return `${typeof result.from_vi === "string" ? result.from_vi : "—"} → ${typeof result.to_vi === "string" ? result.to_vi : "—"}`;
   }
   if (typeof result.last_error === "string") return result.last_error;
   return `Trạng thái ${typeof result.state === "string" ? result.state : "—"}`;

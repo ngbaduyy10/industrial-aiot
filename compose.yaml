@@ -50,8 +50,14 @@ services:
     restart: unless-stopped
     stop_signal: SIGINT
     stop_grace_period: 30s
+    # Default: wastewater tank monitoring on the recorded clips in data/gemini/.
+    # Person / restricted-zone demo: set CV_CONFIG=config.docker.yaml in .env.
+    command: ["python", "run.py", "--config", "${CV_CONFIG:-config.docker.wastewater.yaml}"]
     volumes:
       - ./aiot-stream-cv/config.docker.yaml:/app/config.docker.yaml:ro
+      - ./aiot-stream-cv/config.docker.wastewater.yaml:/app/config.docker.wastewater.yaml:ro
+      - ./aiot-stream-cv/data/gemini:/app/data/gemini:ro
+      - ./aiot-stream-cv/models:/app/models:ro
       - ./aiot-stream-cv/output:/app/output
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).close()"]

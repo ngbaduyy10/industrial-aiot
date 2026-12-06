@@ -21,6 +21,8 @@ import SnapshotPreview from "./SnapshotPreview";
 import SourceDetails from "./SourceDetails";
 import { EventDetailsDialog } from "../events/EventDetailsDialog";
 
+const ALERT_TYPES = new Set(["zone_intrusion", "source_offline", "overflow", "foreign_object", "water_colour_change"]);
+
 interface MonitoringPageProps {
   data: MonitoringData;
   errors: Partial<Record<keyof MonitoringData, string>>;
@@ -167,7 +169,7 @@ export default function MonitoringPage({
   const visibleEvents = useMemo(() => {
     return events.filter((event) => {
       if (filter === "all") return true;
-      if (filter === "alerts") return event.event_type === "zone_intrusion" || event.event_type === "source_offline";
+      if (filter === "alerts") return ALERT_TYPES.has(event.event_type);
       return event.event_type === filter;
     }).slice(0, 6);
   }, [events, filter]);
@@ -304,6 +306,9 @@ export default function MonitoringPage({
             <select value={filter} onChange={(event) => setFilter(event.target.value)}>
               <option value="all">Tất cả sự kiện</option>
               <option value="alerts">Cảnh báo</option>
+              <option value="overflow">Tràn bể</option>
+              <option value="foreign_object">Vật lạ trên mặt bể</option>
+              <option value="water_colour_change">Đổi màu nước</option>
               <option value="zone_intrusion">Xâm nhập vùng</option>
               <option value="source_offline">Mất kết nối</option>
               <option value="source_recovered">Đã kết nối lại</option>
