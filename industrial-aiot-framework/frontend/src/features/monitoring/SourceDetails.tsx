@@ -1,8 +1,20 @@
 import { snapshotUrl } from "../../shared/api/client";
-import type { EndpointUpdatedAt, MonitoringData, Observation, SourceHealth } from "../../shared/api/types";
+import type { AnalyzerMeasurement, EndpointUpdatedAt, MonitoringData, Observation, SourceHealth } from "../../shared/api/types";
 import { formatDateTime } from "../events/eventPresentation";
 import SnapshotPreview from "./SnapshotPreview";
 import { sourceStatus } from "./monitoringStatus";
+
+function analyzer(observation: Observation | undefined, name: string): AnalyzerMeasurement | undefined {
+  const value = observation?.analyzers?.[name];
+  return value && typeof value === "object" && "status" in value ? value as AnalyzerMeasurement : undefined;
+}
+
+function pending(m: AnalyzerMeasurement): string {
+  if (m.status === "calibrating") return `Đang hiệu chuẩn${m.frames_left !== undefined ? ` (${m.frames_left} khung)` : ""}`;
+  if (m.status === "learning") return "Đang học vùng trống";
+  if (m.status === "no_water") return "Không thấy mặt nước";
+  return "Chưa xác định";
+}
 
 interface SourceDetailsProps {
   source: SourceHealth;
@@ -28,6 +40,9 @@ export default function SourceDetails({ source, observation, data, updatedAt, no
   const zoneConfig = data.zones?.sources.find((item) => item.source_id === source.source_id);
   const imageUrl = !demoMode && validObservation && updatedAt.observations !== undefined
     ? snapshotUrl(source.source_id, updatedAt.observations) : null;
+  const foam = validObservation ? analyzer(observation, "foam_coverage") : undefined;
+  const overflow = validObservation ? analyzer(observation, "overflow") : undefined;
+  const colour = validObservation ? analyzer(observation, "water_colour") : undefined;
   const showHealth = (value: number) => healthStale ? "—" : value.toLocaleString("vi-VN");
 
   return (
@@ -54,6 +69,17 @@ export default function SourceDetails({ source, observation, data, updatedAt, no
             <div><dt>Lần kết nối lại</dt><dd>{showHealth(source.reconnects)}</dd></div>
             <div><dt>Độ trễ p95{metricsStale ? " · đã cũ" : ""}</dt><dd>{!metricsStale && metrics?.latency_ms.p95 != null ? `${metrics.latency_ms.p95.toFixed(0)} ms` : "—"}</dd></div>
           </dl>
+          {(foam || overflow || colour) && (
+            <>
+              <div className="detail-section-heading"><h3>Chỉ số bể nước thải</h3><span>Cập nhật ~2 lần/giây</span></div>
+              <dl className="camera-kpis">
+                {foam && <div><dt>Bọt phủ mặt bể</dt><dd>{foam.status === "ok" && foam.foam_coverage_pct !== undefined ? `${foam.foam_coverage_pct.toFixed(1)}%` : pending(foam)}</dd></div>}
+                {overflow && <div><dt>Tràn bể{overflow.zone_id ? ` · ${overflow.zone_id}` : ""}</dt><dd>{overflow.status === "ok" && overflow.active !== undefined ? (overflow.active ? <span className="event-badge danger">Đang tràn</span> : "Bình thường") : pending(overflow)}</dd></div>}
+                {colour && <div><dt>Màu nước</dt><dd>{colour.status === "ok" ? <>{colour.hex && <span aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, marginRight: 6, verticalAlign: "-1px", background: colour.hex, border: "1px solid #c9d1d9" }} />}{colour.colour_vi ?? colour.colour}</> : pending(colour)}</dd></div>}
+              </dl>
+              {[foam, overflow, colour].some((m) => m?.status === "error") && <div className="notice notice-error">Phân tích bể lỗi: {[foam, overflow, colour].find((m) => m?.status === "error")?.error}</div>}
+            </>
+          )}
           {source.last_error && <div className="notice notice-error">Camera: {source.last_error}</div>}
           {observation?.status === "error" && <div className="notice notice-error">AI: {observation.error}</div>}
         </div>
